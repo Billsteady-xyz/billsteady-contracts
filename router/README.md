@@ -18,25 +18,35 @@ users robbed.
 ## Interface
 
 ```
-__constructor(admin_signers: Vec<Address>, admin_threshold: u32)
+__constructor(admin_signers: Vec<Address>, admin_threshold: u32, allowed_tokens: Vec<Address>)
 set_settlement_address(signers: Vec<Address>, biller_id: Symbol, address: Address)
     // at least admin_threshold DISTINCT addresses from admin_signers must
     // each require_auth() in this one transaction (not a multi-transaction
     // propose/approve flow - see "Trust boundary" below for why)
 get_admin_config() -> (Vec<Address>, u32)                       // read-only
+get_allowed_tokens() -> Vec<Address>                            // read-only
 get_settlement_address(biller_id: Symbol) -> Address            // read-only
+extend_ttl(biller_id: Symbol) -> ()                             // permissionless TTL bump
 pay(payer: Address, token: Address, amount: i128, biller_id: Symbol, order_ref: BytesN<32>)
-    // payer.require_auth(); transfers token from payer straight to the
-    // registered settlement address in one call; rejects amount <= 0 and
-    // unknown biller_id with typed errors (InvalidAmount, UnknownBiller).
-    // Entirely unaffected by the admin-signer-threshold mechanism above.
+    // payer.require_auth(); token must be in allowed_tokens; transfers token
+    // from payer straight to the registered settlement address in one call;
+    // rejects amount <= 0, a disallowed token and an unknown biller_id with
+    // typed errors (InvalidAmount, TokenNotAllowed, UnknownBiller). Entirely
+    // unaffected by the admin-signer-threshold mechanism above.
 ```
 
-Event on success: `BillPaid { payer: Address, biller_id: Symbol, order_ref: BytesN<32>, amount: i128 }`
-— topics are `("bill_paid", payer, biller_id)` (the event name topic is the
-lowercase `#[contractevent(topics = ["bill_paid"])]` value, not the
-PascalCase struct name — confirmed against the deployed interface via
-`stellar contract info interface`, not assumed), data is `(order_ref, amount)`.
+Events:
+- `BillPaid { payer: Address, biller_id: Symbol, order_ref: BytesN<32>, amount: i128, token: Address }`
+  — topics are `("bill_paid", payer, biller_id)` (the event name topic is the
+  lowercase `#[contractevent]` value, not the PascalCase struct name),
+  data is a field-name-keyed map `{ order_ref, amount, token }`. `token` is
+  the asset that actually moved — `billsteady-backend` checks it against the
+  order's expected asset, so an amount in a worthless token can never confirm
+  a payment.
+- `SettlementAddressChanged { biller_id: Symbol, address: Address }`
+  — emitted on every settlement-address change, so the backend can audit and
+  alert on the most security-sensitive state change in the contract.
+
 `billsteady-backend` indexes this event and must never call VTpass to pay a
 biller until it's seen — that's what keeps "non-custodial" true in
 practice, not just in copy.

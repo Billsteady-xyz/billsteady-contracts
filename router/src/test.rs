@@ -1,7 +1,7 @@
 #![cfg(test)]
 extern crate std;
 
-use crate::{BillPaid, BillPaymentRouter, BillPaymentRouterClient, Error};
+use crate::{BillPaid, BillPaymentRouter, BillPaymentRouterClient, Error, SettlementAddressChanged};
 use soroban_sdk::{
     testutils::{Address as _, AuthorizedFunction, Events, MockAuth, MockAuthInvoke},
     token::{StellarAssetClient, TokenClient},
@@ -38,7 +38,10 @@ fn setup() -> Harness<'static> {
     let token = token_contract.address();
     let token_admin = StellarAssetClient::new(&env, &token);
 
-    let contract_id = env.register(BillPaymentRouter, (signers.clone(), THRESHOLD));
+    let mut allowed_tokens: Vec<Address> = Vec::new(&env);
+    allowed_tokens.push_back(token.clone());
+
+    let contract_id = env.register(BillPaymentRouter, (signers.clone(), THRESHOLD, allowed_tokens));
     let client = BillPaymentRouterClient::new(&env, &contract_id);
 
     Harness {
@@ -84,7 +87,7 @@ fn constructor_rejects_threshold_of_zero() {
     signers.push_back(Address::generate(&env));
 
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        env.register(BillPaymentRouter, (signers, 0u32));
+        env.register(BillPaymentRouter, (signers, 0u32, Vec::<Address>::new(&env)));
     }));
     assert!(result.is_err(), "threshold of 0 must be rejected at construction");
 }
@@ -98,11 +101,30 @@ fn constructor_rejects_threshold_greater_than_signer_count() {
     signers.push_back(Address::generate(&env));
 
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        env.register(BillPaymentRouter, (signers, 3u32));
+        env.register(BillPaymentRouter, (signers, 3u32, Vec::<Address>::new(&env)));
     }));
     assert!(
         result.is_err(),
         "threshold greater than the number of configured signers must be rejected"
+    );
+}
+
+#[test]
+fn constructor_rejects_duplicate_signers() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let addr = Address::generate(&env);
+    let mut signers: Vec<Address> = Vec::new(&env);
+    signers.push_back(addr.clone());
+    signers.push_back(addr.clone());
+    signers.push_back(addr.clone());
+
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        env.register(BillPaymentRouter, (signers, 3u32, Vec::<Address>::new(&env)));
+    }));
+    assert!(
+        result.is_err(),
+        "[A, A, A] with threshold 3 must be rejected: it would be permanently unquorumable"
     );
 }
 
@@ -347,6 +369,9 @@ fn pay_cannot_be_called_without_the_real_payers_own_auth() {
     let token_contract = env.register_stellar_asset_contract_v2(token_admin_addr.clone());
     let token = token_contract.address();
 
+    let mut allowed_tokens: Vec<Address> = Vec::new(&env);
+    allowed_tokens.push_back(token.clone());
+
     let real_payer = Address::generate(&env);
     let attacker = Address::generate(&env);
 
@@ -357,7 +382,7 @@ fn pay_cannot_be_called_without_the_real_payers_own_auth() {
     let token_admin = StellarAssetClient::new(&env, &token);
     token_admin.mint(&real_payer, &1_000i128);
 
-    let contract_id = env.register(BillPaymentRouter, (signers.clone(), THRESHOLD));
+    let contract_id = env.register(BillPaymentRouter, (signers.clone(), THRESHOLD, allowed_tokens.clone()));
     let client = BillPaymentRouterClient::new(&env, &contract_id);
     let biller = Symbol::new(&env, "DISCO_IKEJA");
     let settlement = Address::generate(&env);
@@ -425,6 +450,7 @@ fn bill_paid_event_emitted_with_correct_shape_on_success() {
         biller_id: biller.clone(),
         order_ref: ref_.clone(),
         amount: 300,
+        token: h.token.clone(),
     };
 
     assert_eq!(
@@ -454,4 +480,63 @@ fn no_event_emitted_when_pay_is_rejected() {
             .is_empty(),
         "a rejected pay (unknown biller) must not emit a BillPaid event"
     );
+}
+
+#[test]
+fn pay_rejects_a_token_not_in_the_allowlist() {
+    let h = setup();
+    let biller = Symbol::new(&h.env, "DISCO_IKEJA");
+    let settlement = Address::generate(&h.env);
+    h.client
+        .set_settlement_address(&quorum(&h), &biller, &settlement);
+
+    // A second, distinct token contract that is NOT in the allowlist.
+    let other_admin_addr = Address::generate(&h.env);
+    let other_token_contract = h.env.register_stellar_asset_contract_v2(other_admin_addr);
+    let other_token = other_token_contract.address();
+    let other_admin = StellarAssetClient::new(&h.env, &other_token);
+
+    let payer = Address::generate(&h.env);
+    other_admin.mint(&payer, &1_000i128);
+
+    let res = h
+        .client
+        .try_pay(&payer, &other_token, &300i128, &biller, &order_ref(&h.env, 1));
+    assert_eq!(
+        res,
+        Err(Ok(Error::TokenNotAllowed)),
+        "a token not in the allowlist must be rejected, even with a valid order_ref and amount"
+    );
+
+    // Nothing moved.
+    let token = TokenClient::new(&h.env, &other_token);
+    assert_eq!(token.balance(&payer), 1_000);
+}
+
+#[test]
+fn settlement_address_changed_event_emitted() {
+    let h = setup();
+    let biller = Symbol::new(&h.env, "DISCO_IKEJA");
+    let settlement = Address::generate(&h.env);
+    h.client
+        .set_settlement_address(&quorum(&h), &biller, &settlement);
+
+    let expected = SettlementAddressChanged {
+        biller_id: biller.clone(),
+        address: settlement.clone(),
+    };
+
+    assert_eq!(
+        h.env.events().all().filter_by_contract(&h.contract_id),
+        std::vec![expected.to_xdr(&h.env, &h.contract_id)],
+        "a settlement-address change must be observable on-chain for the audit trail"
+    );
+}
+
+#[test]
+fn get_allowed_tokens_returns_configured_set() {
+    let h = setup();
+    let allowed = h.client.get_allowed_tokens();
+    assert_eq!(allowed.len(), 1);
+    assert_eq!(allowed.get(0).unwrap(), h.token);
 }

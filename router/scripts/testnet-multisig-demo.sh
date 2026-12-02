@@ -54,7 +54,8 @@ ROUTER=$(stellar contract deploy \
   --source-account "$SIGNER0" --network "$NETWORK" \
   -- \
   --admin_signers "[\"$SIGNER0_ADDR\",\"$SIGNER1_ADDR\",\"$SIGNER2_ADDR\"]" \
-  --admin_threshold 2 | tail -1)
+  --admin_threshold 2 \
+  --allowed_tokens "[\"$SAC\"]" | tail -1)
 echo "    Router contract: $ROUTER"
 
 echo

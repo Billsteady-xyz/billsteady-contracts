@@ -7,6 +7,16 @@ use soroban_sdk::{
 
 mod test;
 
+/// Ledger-based TTL bounds, mirroring the archived jar contract. Without
+/// these, the non-upgradeable router's instance storage (admin signers +
+/// threshold) and persistent storage (per-biller settlement addresses)
+/// expire after the protocol default TTL, after which `set_settlement_address`
+/// returns `NotInitialized` and `pay` returns `UnknownBiller` — the contract
+/// silently stops working until someone restores entries out of band.
+const DAY_IN_LEDGERS: u32 = 17280;
+const TTL_THRESHOLD: u32 = 30 * DAY_IN_LEDGERS; // bump when < ~30 days remain
+const TTL_EXTEND_TO: u32 = 120 * DAY_IN_LEDGERS; // extend out to ~120 days
+
 #[contracttype]
 #[derive(Clone)]
 pub enum DataKey {
@@ -21,6 +31,11 @@ pub enum DataKey {
     /// always needs the payer's own signature regardless of this).
     AdminSigners,
     AdminThreshold,
+    /// The token contracts `pay` is allowed to move. Without this, a payer
+    /// could name a worthless self-minted token as `token`, authorize their
+    /// own transfer of it, and produce a genuine `BillPaid` event for the
+    /// real order_ref/amount while moving zero real value.
+    AllowedTokens,
     /// biller_id -> the address a `pay` for that biller settles to.
     Settlement(Symbol),
 }
@@ -40,14 +55,17 @@ pub enum Error {
     /// Fewer than `AdminThreshold` distinct configured signers actually
     /// authorized this call.
     ThresholdNotMet = 6,
+    /// `pay` was called with a token not in the configured `AllowedTokens`.
+    TokenNotAllowed = 7,
 }
 
 /// Emitted on every successful `pay`. Topics: ("bill_paid", payer, biller_id)
-/// - the event name topic is the lowercase `#[contractevent(topics=...)]`
-/// value, not the struct name; `#[topic]` fields follow in declaration
-/// order. Data: order_ref, amount. The backend indexes this event to
-/// confirm an on-chain payment landed before calling VTpass - get this
-/// shape right, it's a cross-repo contract (see router/README.md).
+/// - the event name topic is the lowercase `#[contractevent]` value, not the
+/// struct name; `#[topic]` fields follow in declaration order. Data is a
+/// field-name-keyed map: { order_ref, amount, token }. The backend indexes
+/// this event to confirm an on-chain payment landed before calling VTpass,
+/// and checks `token` against the order's expected asset - get this shape
+/// right, it's a cross-repo contract (see router/README.md).
 #[contractevent]
 pub struct BillPaid {
     #[topic]
@@ -56,6 +74,21 @@ pub struct BillPaid {
     pub biller_id: Symbol,
     pub order_ref: BytesN<32>,
     pub amount: i128,
+    /// The token that actually moved. Carried so the backend can prove the
+    /// right *asset* (XLM or USDC) was transferred, not just the right
+    /// amount — an amount in a worthless token must never confirm an order.
+    pub token: Address,
+}
+
+/// Emitted on every successful `set_settlement_address`. This is the most
+/// security-sensitive state change in the contract (it redirects all future
+/// payments for a biller), so it must be observable on-chain rather than
+/// silent - the backend can index this for an audit trail and alerting.
+#[contractevent]
+pub struct SettlementAddressChanged {
+    #[topic]
+    pub biller_id: Symbol,
+    pub address: Address,
 }
 
 #[contract]
@@ -72,9 +105,28 @@ impl BillPaymentRouter {
     /// never touch `pay`'s payer-auth requirement) - see router/README.md
     /// for the full reasoning on why a single-transaction multisig is
     /// judged sufficient here without also adding a delay.
-    pub fn __constructor(env: Env, admin_signers: Vec<Address>, admin_threshold: u32) {
+    ///
+    /// `allowed_tokens` is the only set of token contracts `pay` may move;
+    /// it is fixed at deploy time (the contract is non-upgradeable).
+    pub fn __constructor(
+        env: Env,
+        admin_signers: Vec<Address>,
+        admin_threshold: u32,
+        allowed_tokens: Vec<Address>,
+    ) {
         if admin_threshold == 0 || admin_threshold > admin_signers.len() {
             panic_with_error!(&env, Error::InvalidConfig);
+        }
+
+        // Reject duplicate signers: `[A, A, A]` with threshold 3 must not
+        // deploy (it would be permanently unquorumable), and `[A, A, B]`
+        // with threshold 2 must not silently deploy as an effective 2-of-2.
+        let mut seen: Vec<Address> = Vec::new(&env);
+        for signer in admin_signers.iter() {
+            if seen.contains(&signer) {
+                panic_with_error!(&env, Error::InvalidConfig);
+            }
+            seen.push_back(signer);
         }
 
         env.storage()
@@ -83,6 +135,15 @@ impl BillPaymentRouter {
         env.storage()
             .instance()
             .set(&DataKey::AdminThreshold, &admin_threshold);
+        env.storage()
+            .instance()
+            .set(&DataKey::AllowedTokens, &allowed_tokens);
+
+        // Keep instance storage (admin config) alive. Without this the
+        // signer set and threshold expire and the contract bricks.
+        env.storage()
+            .instance()
+            .extend_ttl(TTL_THRESHOLD, TTL_EXTEND_TO);
     }
 
     /// `signers` must contain at least `AdminThreshold` distinct addresses
@@ -127,7 +188,19 @@ impl BillPaymentRouter {
 
         env.storage()
             .persistent()
-            .set(&DataKey::Settlement(biller_id), &address);
+            .set(&DataKey::Settlement(biller_id.clone()), &address);
+        env.storage().persistent().extend_ttl(
+            &DataKey::Settlement(biller_id.clone()),
+            TTL_THRESHOLD,
+            TTL_EXTEND_TO,
+        );
+
+        SettlementAddressChanged {
+            biller_id,
+            address,
+        }
+        .publish(&env);
+
         Ok(())
     }
 
@@ -148,11 +221,38 @@ impl BillPaymentRouter {
         Ok((signers, threshold))
     }
 
+    /// Read-only: the token contracts `pay` is allowed to move.
+    pub fn get_allowed_tokens(env: Env) -> Vec<Address> {
+        env.storage()
+            .instance()
+            .get(&DataKey::AllowedTokens)
+            .unwrap_or_else(|| Vec::new(&env))
+    }
+
     pub fn get_settlement_address(env: Env, biller_id: Symbol) -> Result<Address, Error> {
         env.storage()
             .persistent()
             .get(&DataKey::Settlement(biller_id))
             .ok_or(Error::UnknownBiller)
+    }
+
+    /// Permissionless TTL bump for a biller's settlement entry: moves no
+    /// funds and changes no state, and any account can already bump an
+    /// entry's TTL at the ledger-op level, so gating this behind auth adds
+    /// friction without adding safety. The backend runs this on a cron so
+    /// the settlement map can never expire and brick `pay`.
+    pub fn extend_ttl(env: Env, biller_id: Symbol) -> Result<(), Error> {
+        let _: Address = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Settlement(biller_id.clone()))
+            .ok_or(Error::UnknownBiller)?;
+        env.storage().persistent().extend_ttl(
+            &DataKey::Settlement(biller_id),
+            TTL_THRESHOLD,
+            TTL_EXTEND_TO,
+        );
+        Ok(())
     }
 
     /// Pays a registered biller directly from the payer's own balance to the
@@ -165,6 +265,9 @@ impl BillPaymentRouter {
     /// in tests, which proves this against the auth framework, not just by
     /// inspection. Entirely unaffected by the admin-signer-threshold change
     /// above - still gated only on the payer's own signature.
+    ///
+    /// `token` must be one of the configured `AllowedTokens`, so a payer
+    /// cannot satisfy an order with a worthless asset.
     pub fn pay(
         env: Env,
         payer: Address,
@@ -177,6 +280,15 @@ impl BillPaymentRouter {
 
         if amount <= 0 {
             return Err(Error::InvalidAmount);
+        }
+
+        let allowed_tokens: Vec<Address> = env
+            .storage()
+            .instance()
+            .get(&DataKey::AllowedTokens)
+            .ok_or(Error::NotInitialized)?;
+        if !allowed_tokens.contains(&token) {
+            return Err(Error::TokenNotAllowed);
         }
 
         let settlement: Address = env
@@ -193,6 +305,7 @@ impl BillPaymentRouter {
             biller_id,
             order_ref,
             amount,
+            token,
         }
         .publish(&env);
 
