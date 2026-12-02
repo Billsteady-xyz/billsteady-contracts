@@ -1,6 +1,6 @@
 # BillSteady Contracts
 
-Soroban smart contracts for [BillSteady](https://github.com/BillSteady/billsteady-web):
+Soroban smart contracts for [BillSteady](https://github.com/willy45590/billsteady-web):
 pay real Nigerian bills — electricity, airtime, data, school fees —
 directly from a Stellar wallet, in XLM or USDC, non-custodially.
 
@@ -25,7 +25,7 @@ trust-boundary decision.
 
 BillSteady pivoted from "save over time, then pay from what you saved" to
 a pay-now, connect-an-existing-wallet flow (see
-[billsteady-landing's CLAUDE.md](https://github.com/BillSteady/billsteady-landing/blob/main/CLAUDE.md)
+[billsteady-landing's CLAUDE.md](https://github.com/willy45590/billsteady-landing/blob/main/CLAUDE.md)
 for the full reasoning). `jar/` is real, tested (45/45), testnet-proven
 work — kept as an accurate historical record, not deleted, since the
 lock/unlock/early-release machinery it implements may be useful again if
@@ -39,9 +39,9 @@ noted honestly in both contracts' READMEs, not silently assumed current).
 
 ## Related repos
 
-- [billsteady-web](https://github.com/BillSteady/billsteady-web) — the wallet-connect + pay-bill PWA
-- [billsteady-backend](https://github.com/BillSteady/billsteady-backend) — Supabase backend
-- [billsteady-landing](https://github.com/BillSteady/billsteady-landing) — the public landing page
+- [billsteady-web](https://github.com/willy45590/billsteady-web) — the wallet-connect + pay-bill PWA
+- [billsteady-backend](https://github.com/willy45590/billsteady-backend) — Supabase backend
+- [billsteady-landing](https://github.com/willy45590/billsteady-landing) — the public landing page
 
 ## License
 
