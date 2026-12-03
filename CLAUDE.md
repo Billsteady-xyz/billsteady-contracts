@@ -4,9 +4,9 @@ Soroban contracts for BillSteady: pay real Nigerian bills directly from a
 Stellar wallet, in XLM or USDC, non-custodially.
 
 This repo is one of four:
-- [billsteady-web](https://github.com/willy45590/billsteady-web): the wallet-connect + pay-bill PWA
-- [billsteady-backend](https://github.com/willy45590/billsteady-backend): Supabase backend
-- [billsteady-landing](https://github.com/willy45590/billsteady-landing): the public landing page
+- [billsteady-web](https://github.com/Billsteady-xyz/billsteady-web): the wallet-connect + pay-bill PWA
+- [billsteady-backend](https://github.com/Billsteady-xyz/billsteady-backend): Supabase backend
+- [billsteady-landing](https://github.com/Billsteady-xyz/billsteady-landing): the public landing page
 - **billsteady-contracts** (this repo): Soroban contracts (Rust)
 
 ## Product pivot (2026-11-08)
