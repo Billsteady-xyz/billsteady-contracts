@@ -10,7 +10,7 @@ A thin, non-upgradeable contract: one function moves a payer's own
 XLM/USDC straight to a registered settlement address for a specific
 biller, in a single atomic transfer. The contract never holds a balance at
 any point. The admin action (registering a biller's settlement address)
-requires a 2-of-3 signer threshold, not a single key. **18/18 tests pass**,
+requires a 2-of-3 signer threshold, not a single key. **22/22 tests pass**,
 proven on real testnet for `pay` and for threshold rejection (real tx
 hashes / real simulation errors, independently confirmed) — threshold
 *success* is proven against the real soroban-sdk auth framework in

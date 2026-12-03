@@ -86,9 +86,9 @@ threshold) is exactly what this is.
 
 ## What was verified
 
-- `cargo test --manifest-path router/Cargo.toml`: **18/18 passing** (was
-  11 before the signer-threshold change), including every case that
-  matters for a fund-moving, admin-gated contract:
+- `cargo test --manifest-path router/Cargo.toml`: **22/22 passing** (was
+  18 before the audit hardening, 11 before the signer-threshold change),
+  including every case that matters for a fund-moving, admin-gated contract:
   - `pay_cannot_be_called_without_the_real_payers_own_auth` / `pay_requires_the_named_payers_own_auth`
     — an attacker cannot be authorized to move someone else's funds.
   - `set_settlement_address_succeeds_with_exactly_threshold_signers` /
@@ -101,24 +101,22 @@ threshold) is exactly what this is.
   `env.auths()` assertions and deliberately-unmocked auth scenarios), the
   same checking logic the real network runs — not just application-level
   assertions layered on top of it.
-- `stellar contract build`: compiles clean, **6,554 bytes** optimized wasm
-  (up from 4,508 bytes pre-multisig — expected, the signer-set storage and
-  per-signer loop add real size), 5 exported functions (added
-  `get_admin_config`).
+- `stellar contract build`: compiles clean, **9,418 bytes** optimized wasm,
+  7 exported functions (added `get_allowed_tokens`, `extend_ttl` and the
+  `SettlementAddressChanged` event on top of the signer-set machinery).
 - **Real testnet proof, with real precision about what kind of proof each
   piece is**:
-  - Router contract (2-of-3 admin threshold):
-    `CDYSRZEQ5SN75PUWOTZ23P5CUNWCXAEJM74IMJTEIA47VFLIURJ2SPGM` — deploy tx
-    [`a2d3456e...870a5`](https://stellar.expert/explorer/testnet/tx/a2d3456e0dea78b3f6fb2a4968d2ab670129ecc8e73cf391d03ed53b3f5870a5),
-    independently confirmed on Horizon: `successful: true`, ledger
-    5639443, 2026-11-09T10:40:57Z. **This supersedes the earlier
-    single-admin deployment** (`CA5VHLWTG7UXT6MKYWRMAVXSQ3J4SQFBG2RQVBYUKBAPHUTO7XEPQMOA`)
-    — this contract is explicitly non-upgradeable, so adding the
-    multisig meant a fresh deploy with a new contract ID, not an upgrade
-    of the old one. The old deployment still exists on testnet and still
-    behaves exactly as its own section of this README describes (single
-    admin key, no threshold) — it just isn't the current one to build
-    against.
+  - Router contract (2-of-3 admin threshold + XLM/USDC token allowlist):
+    `CCTMNS55XRTO54S4FBQ3Y2MBYNONKJ3DFUYZDFEGTABEBPBYZFWSPZOA` — deploy tx
+    [`2a18c3a8...5055d4`](https://stellar.expert/explorer/testnet/tx/2a18c3a87767f70b10b2d0b92eb21e3d351468a7bdf9fc312fe4e75ee75055d4),
+    deployed 2026-12-03. **This is the post-audit deploy** — it supersedes
+    the earlier 2-of-3 `CDYSRZEQ5SN75PUWOTZ23P5CUNWCXAEJM74IMJTEIA47VFLIURJ2SPGM`
+    (which itself superseded the single-admin
+    `CA5VHLWTG7UXT6MKYWRMAVXSQ3J4SQFBG2RQVBYUKBAPHUTO7XEPQMOA`). The contract is
+    explicitly non-upgradeable, so every change means a fresh deploy with a
+    new contract ID, never an upgrade. The older deployments still exist on
+    testnet and still behave exactly as their sections of this README
+    describe — they just aren't the current one to build against.
   - **Below-threshold rejection, proven against the real deployed
     contract**: a `set_settlement_address` call naming only 1 of the 3
     configured signers was rejected during RPC simulation with

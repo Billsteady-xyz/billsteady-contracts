@@ -57,21 +57,25 @@ Stellar/stablecoin bill-pay app. This repo now has two contracts:
 - External audit required before any mainnet deploy — no exceptions.
 
 ## Current phase
-`router/`: written, 18/18 tests passing (2-of-3 signer threshold on
-`set_settlement_address`, added after the initial single-admin version),
-proven end-to-end on Stellar testnet for `pay` and for threshold
-*rejection* (real tx hashes / real simulation errors, independently
-confirmed). Threshold *success* is proven in `cargo test` against the real
-soroban-sdk auth framework but not yet independently confirmed via a
-standalone live-testnet transaction — blocked on a Stellar CLI 27.1.0
-limitation submitting multi-party Soroban auth, documented precisely in
-`router/README.md`, not glossed over. UNAUDITED, UNDEPLOYED to mainnet. No
-static analysis or fuzz testing run on it yet (see issues #2/#3's history
-on `jar/` for what that process looks like in this environment, and
-`router/README.md`'s "What was not verified"). Current contract ID:
-`CDYSRZEQ5SN75PUWOTZ23P5CUNWCXAEJM74IMJTEIA47VFLIURJ2SPGM` (supersedes the
-earlier single-admin `CA5VHLWTG7UXT6MKYWRMAVXSQ3J4SQFBG2RQVBYUKBAPHUTO7XEPQMOA`
-— non-upgradeable by design, so this was a fresh deploy, not an upgrade).
+`router/`: written, 22/22 tests passing. After the 2026-11 system audit it
+gained a token allowlist (XLM + USDC), the `token` field on the `BillPaid`
+event, TTL management (instance + settlement entries + a permissionless
+`extend_ttl`), a `SettlementAddressChanged` audit event, and
+duplicate-signer rejection in the constructor. 2-of-3 signer threshold on
+`set_settlement_address`, proven end-to-end on Stellar testnet for `pay` and
+for threshold *rejection* (real tx hashes / real simulation errors,
+independently confirmed). Threshold *success* is proven in `cargo test`
+against the real soroban-sdk auth framework but not yet independently
+confirmed via a standalone live-testnet transaction — blocked on a Stellar
+CLI 27.1.0 limitation submitting multi-party Soroban auth, documented
+precisely in `router/README.md`, not glossed over. UNAUDITED, UNDEPLOYED to
+mainnet. No static analysis or fuzz testing run on it yet (see issues #2/#3's
+history on `jar/` for what that process looks like in this environment, and
+`router/README.md`'s "What was not verified"). Current testnet contract ID:
+`CCTMNS55XRTO54S4FBQ3Y2MBYNONKJ3DFUYZDFEGTABEBPBYZFWSPZOA` — a fresh deploy
+of the audited code, non-upgradeable by design, superseding the earlier
+`CDYSRZEQ5SN75PUWOTZ23P5CUNWCXAEJM74IMJTEIA47VFLIURJ2SPGM` (which itself
+superseded the single-admin `CA5VHLWTG7UXT6MKYWRMAVXSQ3J4SQFBG2RQVBYUKBAPHUTO7XEPQMOA`).
 
 `jar/`: archived but intact — 45/45 tests, testnet-proven, same
 unaudited/undeployed status. Not part of the active product.
