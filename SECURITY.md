@@ -33,7 +33,7 @@ not treat "tested" as "audited".
 
 ## Reporting a vulnerability
 
-Please report security issues privately, not in a public issue. Email the
-maintainer directly (the address on the repo's profile); for now there is no
-dedicated security inbox. Do not disclose a suspected vulnerability in an
-issue or PR until it has been addressed.
+Please report security issues privately, not in a public issue: use GitHub's
+private vulnerability reporting (this repo's **Security** tab → **Report a
+vulnerability**). Do not disclose a suspected vulnerability in an issue or PR
+until it has been addressed.
