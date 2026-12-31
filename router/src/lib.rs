@@ -6,6 +6,7 @@ use soroban_sdk::{
 };
 
 mod test;
+mod test_event_fixture;
 
 /// Ledger-based TTL bounds, mirroring the archived jar contract. Without
 /// these, the non-upgradeable router's instance storage (admin signers +
