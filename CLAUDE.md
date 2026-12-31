@@ -64,11 +64,11 @@ event, TTL management (instance + settlement entries + a permissionless
 duplicate-signer rejection in the constructor. 2-of-3 signer threshold on
 `set_settlement_address`, proven end-to-end on Stellar testnet for `pay` and
 for threshold *rejection* (real tx hashes / real simulation errors,
-independently confirmed). Threshold *success* is proven in `cargo test`
-against the real soroban-sdk auth framework but not yet independently
-confirmed via a standalone live-testnet transaction — blocked on a Stellar
-CLI 27.1.0 limitation submitting multi-party Soroban auth, documented
-precisely in `router/README.md`, not glossed over. UNAUDITED, UNDEPLOYED to
+independently confirmed). Threshold *success* and `pay()` are also proven live on the current
+deployment (2026-12-09) via `router/scripts/testnet-quorum-register.ts`,
+which signs each signer's Soroban auth entry with stellar-sdk because
+Stellar CLI 27.1.0 can't. All five seeded billers are registered there.
+See `router/README.md` for the tx hashes. UNAUDITED, UNDEPLOYED to
 mainnet. No static analysis or fuzz testing run on it yet (see issues #2/#3's
 history on `jar/` for what that process looks like in this environment, and
 `router/README.md`'s "What was not verified"). Current testnet contract ID:

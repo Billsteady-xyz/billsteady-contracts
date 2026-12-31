@@ -130,31 +130,34 @@ threshold) is exactly what this is.
     separate Horizon-queryable transaction hash for it the way a
     submitted-and-failed transaction would have, since it was never
     submitted.
-  - **Threshold success (2-of-3 signers), NOT independently proven on
-    live testnet, and said so plainly**: Stellar CLI 27.1.0 has no clean
-    path for submitting a transaction that needs multiple *distinct*
-    Soroban authorization entries from different addresses in one call.
-    Three approaches were tried: `contract invoke --sign-with-key`
-    (fails: `Missing signing key for account <signer1>` even though that
-    exact identity was supplied), the same with `--auto-sign` added
-    (identical failure), and the documented `--build-only` →
-    `stellar tx sign` (once per signer) → `stellar tx send` pipeline
-    (gets further — both signs succeed individually — but `stellar tx
-    sign` only appends to the outer transaction envelope signature;
-    sending the result fails with `TxMalformed`, because the Soroban
-    authorization entry a non-source signer needs to satisfy is a
-    separate, lower-level signed structure that `tx sign` doesn't
-    address). This is a real, specific CLI tooling gap for multi-party
-    Soroban auth in this version, not a contract defect — the success
-    path **is** proven, just not independently on live testnet: all five
-    threshold-success tests above pass in `cargo test` against
-    soroban-sdk's real auth-checking framework, the same logic the
-    network runs. Re-attempt the live-testnet proof after upgrading past
-    CLI 27.1.0 (see issue #6, already tracking this version gap for
-    other reasons) or by constructing and signing the
-    `SorobanAuthorizationEntry` values directly via an SDK rather than
-    the bare CLI.
-  - `pay()` confirmed unaffected and still working on the new deployment,
+  - **Threshold success (2-of-3 signers), proven on live testnet
+    against the current deployment (2026-12-09)**. Stellar CLI 27.1.0
+    cannot submit a call needing Soroban auth entries from several distinct
+    addresses (`--sign-with-key` fails with `Missing signing key`, and
+    `tx sign` only signs the outer envelope, giving `TxMalformed`).
+    `scripts/testnet-quorum-register.ts` (Deno + stellar-sdk) signs each
+    signer's `SorobanAuthorizationEntry` with `authorizeEntry` instead.
+    Signers `GB66…M4MV` and `GAKR…HHNQ` (2 of the 3 returned by
+    `get_admin_config`) registered all five seeded billers to the testnet
+    settlement account `GASRN3W3TWL66HIPMRTOCVLZPKNBK5PVAHGKFYYAM25IJBH2YGRXHTCV`.
+    The fee source (`GDOO…YXYK`) is not a signer. Each change was read back
+    with `get_settlement_address`:
+    `ikeja_electric` [`7702bc07…`](https://stellar.expert/explorer/testnet/tx/7702bc071b169de5aa33607680c19324f3d597a6e6f893f5899158670937e29e),
+    `mtn` [`ed16e327…`](https://stellar.expert/explorer/testnet/tx/ed16e3275a65a26e610851d7893df61ca7a00471f332e5612eeef19f290266a8),
+    `mtn_data` [`2ab8668f…`](https://stellar.expert/explorer/testnet/tx/2ab8668f60ab3d4925647289d2db0b7631e5e4cb9ce5d3b933ade19d8f19961f),
+    `dstv` [`a99b1d00…`](https://stellar.expert/explorer/testnet/tx/a99b1d00c9f0c49f39cb7c6ed9abd84800eb5a714a0080aa9f77e0cb6fe5aabe),
+    `waec` [`06310fa3…`](https://stellar.expert/explorer/testnet/tx/06310fa396f005b796937ea79dff65d8948201ac62a3bb8bca56e23c12a596bf).
+  - **`pay()` on the current deployment (2026-12-09)**: 1 XLM (10,000,000
+    stroops, native SAC) for `ikeja_electric`, tx
+    [`7160726e…`](https://stellar.expert/explorer/testnet/tx/7160726ea022f6dfb3125f08516e7480097d717205551682354217e64b5fa2a3),
+    order_ref `55fa3676…add104c`. billsteady-backend's real verifier
+    (`createOnchainVerifier` in `_shared/stellar-rpc.ts`) was run against
+    this tx. It returned the expected payer, biller, amount and token, and
+    rejected the same tx when given a different order_ref
+    (`order_ref_not_found`). Not yet proven on this deployment: a USDC
+    `pay()`, which needs testnet USDC from Circle's faucet.
+  - Earlier deployment `CDYSRZ…`, kept for the record: `pay()` confirmed
+    working on that deployment,
     independently of the threshold proof above: `pay` tx (10 TESTUSDC)
     submitted successfully against the fresh 2-of-3 router contract after
     the quorum-signed `set_settlement_address` command above was issued
@@ -166,11 +169,6 @@ threshold) is exactly what this is.
 
 ## What was not verified
 
-- **The threshold-success path, independently, on live testnet** — see
-  above. Proven in `cargo test` against the real auth framework; not yet
-  independently confirmed via a standalone submitted-and-successful
-  transaction with its own tx hash, due to a Stellar CLI 27.1.0
-  limitation around multi-party Soroban auth submission.
 - **No external audit.** Same standard as `jar/` — required before any
   mainnet deploy, has not started.
 - **No static analysis or fuzz testing run on this contract specifically**
@@ -178,6 +176,5 @@ threshold) is exactly what this is.
   there and what it's worth doing here too before an audit).
 - Built and tested against Stellar CLI 27.1.0 / soroban-sdk 27 — re-check
   against the PRD's originally-stated 28.1.0 before any real deploy, same
-  caveat as `jar/`. The multi-party-auth CLI limitation above is an
-  additional, concrete reason to prioritize this upgrade, not just a
-  version-hygiene item.
+  caveat as `jar/`. The multi-party-auth CLI limitation above is
+  worked around with stellar-sdk, not fixed.

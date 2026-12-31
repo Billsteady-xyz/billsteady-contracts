@@ -11,12 +11,10 @@ XLM/USDC straight to a registered settlement address for a specific
 biller, in a single atomic transfer. The contract never holds a balance at
 any point. The admin action (registering a biller's settlement address)
 requires a 2-of-3 signer threshold, not a single key. **22/22 tests pass**,
-proven on real testnet for `pay` and for threshold rejection (real tx
-hashes / real simulation errors, independently confirmed) — threshold
-*success* is proven against the real soroban-sdk auth framework in
-`cargo test` but not yet independently confirmed via a standalone live
-transaction, blocked on a specific Stellar CLI 27.1.0 limitation,
-documented precisely rather than glossed over — see
+proven on live testnet against the current deployment: threshold
+rejection (simulation), threshold success (2 of 3 signers registering all
+five seeded billers) and `pay()`. The backend's verifier accepted the
+resulting `BillPaid` event. See
 [`router/README.md`](router/README.md) for the full detail, the exact
 event shape (`billsteady-backend` depends on it), and the admin
 trust-boundary decision.
